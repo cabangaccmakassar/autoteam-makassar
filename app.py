@@ -315,6 +315,18 @@ st.markdown("""
     .pill-slate { background: rgba(100, 116, 139, 0.15); color: var(--text-secondary); border: 1px solid rgba(100, 116, 139, 0.35); }
     .rej-pill { display: inline-block; background-color: rgba(220, 38, 38, 0.14); color: var(--reject-reason); border: 1px solid rgba(220, 38, 38, 0.35); padding: 3px 10px; border-radius: 999px; font-weight: 700; font-size: 12px; white-space: nowrap; }
 
+    .bni-update-pill {
+        display: inline-block;
+        margin-top: 8px;
+        padding: 4px 11px;
+        border-radius: 999px;
+        font-weight: 700;
+        font-size: 12px;
+        background: rgba(2, 132, 199, 0.14);
+        color: var(--bank-title);
+        border: 1px solid rgba(2, 132, 199, 0.38);
+    }
+
     .reject-group-banner {
         background: var(--bg-panel);
         border: 1px solid var(--border-subtle);
@@ -459,6 +471,14 @@ st.markdown("""
 SHEET_ID = "1_WjXj0lShrzkXDDfJQQdwCZ_2yizmigA562GdtFxXEw"
 SHEET_EDIT_URL = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/edit"
 APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwNVO9zOFqwpjLjbUE9eFynaUJv_fhI4T3trybDFKVolInPxZXV_KzqAZ6--ZGHuvY/exec"
+
+OPSI_UPDATE_BNI = [
+    "-- Pilih Update Terakhir --",
+    "berhasil aktivasi",
+    "proses aktivasi",
+    "tidak bersedia",
+    "tidak terhubung",
+]
 
 DAFTAR_SALES_MAKASSAR = [
     "RESKYANTO PUNDA", "NURUL AZIZAH", "NUR RAHMADANI", "FITRIYANTI MUIS",
@@ -699,13 +719,13 @@ def build_wa_recap_all_reject_message(df_reject_all):
         )
     return "\n".join(lines).strip()
 
-def build_wa_bni_item_message(row):
+def build_wa_bni_item_message(row, update_terakhir=""):
     sales = clean_text(row.get("Sales", ""), "Kak")
     cust = clean_text(row.get("Customer", ""), "-")
     nokon = clean_text(row.get("ID", ""), "-")
     cabang_area = extract_cabang_area(row)
     aging_tgl = extract_aging_tanggal(row)
-    return "\n".join([
+    lines = [
         f"Halo Kak {sales}, mohon arahkan nasabah BNI berikut untuk pengaktifan ACC ONE:",
         "",
         f"- Customer: {cust} ({nokon})",
@@ -713,8 +733,11 @@ def build_wa_bni_item_message(row):
         "- Bank: BNI",
         "- Status: D (Pengajuan ke Bank)",
         f"- Aging/Tanggal: {aging_tgl}",
-        "- Arahan: Wajib mengajukan dan mengaktifkan ACC ONE sesuai arahan Sales.",
-    ])
+    ]
+    if update_terakhir:
+        lines.append(f"- Update Terakhir: {update_terakhir}")
+    lines.append("- Arahan: Wajib mengajukan dan mengaktifkan ACC ONE sesuai arahan Sales.")
+    return "\n".join(lines)
 
 def build_wa_bni_rekap_message(df_bni, nama_sales="Sales"):
     if df_bni.empty:
@@ -761,16 +784,19 @@ def build_wa_recap_all_bni_message(df_bni_all):
         )
     return "\n".join(lines).strip()
 
-def sync_status_hubung_to_sheet(nokon, checked):
+def sync_status_hubung_to_sheet(nokon, checked, update_terakhir=None):
     n_clean = str(nokon).strip()
     if not n_clean or n_clean == "-":
         return False, "No. kontrak kosong."
     if not APPS_SCRIPT_URL.strip():
         return False, "APPS_SCRIPT_URL belum diisi."
+    payload_body = {"nokon": n_clean, "status": "YA" if checked else ""}
+    if update_terakhir is not None:
+        payload_body["update_terakhir"] = update_terakhir
     try:
         resp = requests.post(
             APPS_SCRIPT_URL.strip(),
-            json={"nokon": n_clean, "status": "YA" if checked else ""},
+            json=payload_body,
             timeout=15
         )
         if resp.status_code == 200:
@@ -819,12 +845,19 @@ def load_data_sheets():
                 df["STATUS_HUBUNG"] = df["STATUS_HUBUNGI"].astype(str).str.strip()
             else:
                 df["STATUS_HUBUNG"] = ""
+
+            for upd_col in ["UPDATE_BNI", "CATATAN_BNI", "STATUS_TERAKHIR"]:
+                if upd_col in df.columns:
+                    df["UPDATE_BNI"] = df[upd_col].astype(str).str.strip()
+                    break
+            else:
+                df["UPDATE_BNI"] = ""
             return df, True
         except Exception:
             continue
 
     fallback = pd.DataFrame([
-        {"ID": "1600801003449078", "Customer": "HENRI", "Bank": "BRI", "Sales": "RESKYANTO PUNDA", "Status_Code": "R", "Status": "Rejected", "Keaktifan": "Aktif", "Alasan Reject": "Phone number is not correct", "Solusi": get_solusi_reject("Phone number is not correct"), "CABANG": "MAKASSAR", "AREA NEW": "Area 5", "Aging": "7", "DT_GOLIVE": "10/11/2026", "STATUS_HUBUNG": ""}
+        {"ID": "1600801003449078", "Customer": "HENRI", "Bank": "BRI", "Sales": "RESKYANTO PUNDA", "Status_Code": "R", "Status": "Rejected", "Keaktifan": "Aktif", "Alasan Reject": "Phone number is not correct", "Solusi": get_solusi_reject("Phone number is not correct"), "CABANG": "MAKASSAR", "AREA NEW": "Area 5", "Aging": "7", "DT_GOLIVE": "10/11/2026", "STATUS_HUBUNG": "", "UPDATE_BNI": ""}
     ])
     return fallback, False
 
@@ -844,6 +877,14 @@ def sync_contacted_from_sheet(df):
     }
     st.session_state.reject_contacted_keys = set(sheet_checked)
     st.session_state.bni_contacted_keys = set(sheet_checked)
+
+    if "bni_last_updates" not in st.session_state:
+        st.session_state.bni_last_updates = {}
+    for idx, r in df.iterrows():
+        k = build_item_key(r, idx)
+        upd_val = str(r.get("UPDATE_BNI", "")).strip()
+        if upd_val and k not in st.session_state.bni_last_updates:
+            st.session_state.bni_last_updates[k] = upd_val
 
 sync_contacted_from_sheet(df_tracking)
 
@@ -886,9 +927,24 @@ def toggle_bni_contacted(item_key, nokon_val, widget_key):
     checked = bool(st.session_state.get(widget_key))
     if checked:
         st.session_state.bni_contacted_keys.add(item_key)
+        upd_val = st.session_state.bni_last_updates.get(item_key, "")
     else:
         st.session_state.bni_contacted_keys.discard(item_key)
-    ok, msg = sync_status_hubung_to_sheet(nokon_val, checked)
+        st.session_state.bni_last_updates.pop(item_key, None)
+        upd_val = ""
+    ok, msg = sync_status_hubung_to_sheet(nokon_val, checked, update_terakhir=upd_val)
+    st.session_state["last_sync_status"] = (ok, msg)
+    if ok:
+        load_data_sheets.clear()
+
+def on_bni_update_change(item_key, nokon_val, select_key):
+    chosen = str(st.session_state.get(select_key, "")).strip()
+    val_clean = "" if (not chosen or chosen.startswith("--")) else chosen
+    if val_clean:
+        st.session_state.bni_last_updates[item_key] = val_clean
+    else:
+        st.session_state.bni_last_updates.pop(item_key, None)
+    ok, msg = sync_status_hubung_to_sheet(nokon_val, True, update_terakhir=val_clean)
     st.session_state["last_sync_status"] = (ok, msg)
     if ok:
         load_data_sheets.clear()
@@ -1034,19 +1090,28 @@ def render_bni_card_item(idx, row, df_view, is_contacted):
     cabang_area = extract_cabang_area(row)
     aging_tgl = extract_aging_tanggal(row)
     item_key = build_item_key(row, idx)
+    update_terakhir = st.session_state.bni_last_updates.get(item_key, "").strip()
+
     df_sales_bni = df_view[df_view["Sales"] == row.get("Sales", "")]
     jml_sales_bni = len(df_sales_bni)
-    url_bni_one = f"https://wa.me/?text={urllib.parse.quote(build_wa_bni_item_message(row))}"
+    url_bni_one = f"https://wa.me/?text={urllib.parse.quote(build_wa_bni_item_message(row, update_terakhir=update_terakhir))}"
     url_bni_grp = f"https://wa.me/?text={urllib.parse.quote(build_wa_bni_rekap_message(df_sales_bni, sales_nama))}"
     box_extra_cls = " bni-box-done" if is_contacted else ""
 
+    update_badge_html = ""
+    if is_contacted and update_terakhir:
+        update_badge_html = (
+            f'<br><span class="bni-update-pill">📌 Update Terakhir: {html.escape(update_terakhir)}</span>'
+        )
+
     with st.container():
-        card_c, status_c = st.columns([5.2, 1.3])
+        card_c, status_c = st.columns([5.2, 1.4])
         with card_c:
             st.markdown(
                 f'<div class="bni-box{box_extra_cls}"><strong>{html.escape(cust_teks)}</strong> (No. Kontrak: {html.escape(nokon_val)})<br>'
                 f'<small>Sales: <b>{html.escape(sales_nama)}</b> &nbsp;|&nbsp; Bank: <b>BNI</b> &nbsp;|&nbsp; Status: <b>D — Pengajuan ke Bank</b> &nbsp;|&nbsp; Total BNI (D) Sales ini: <b>{jml_sales_bni} Nasabah</b></small><br>'
-                f'<small>Cabang/Area: <b>{html.escape(cabang_area)}</b> &nbsp;|&nbsp; Aging/Tanggal: <b>{html.escape(aging_tgl)}</b></small></div>',
+                f'<small>Cabang/Area: <b>{html.escape(cabang_area)}</b> &nbsp;|&nbsp; Aging/Tanggal: <b>{html.escape(aging_tgl)}</b></small>'
+                f'{update_badge_html}</div>',
                 unsafe_allow_html=True
             )
         with status_c:
@@ -1054,6 +1119,16 @@ def render_bni_card_item(idx, row, df_view, is_contacted):
             st.checkbox("Sudah dihubungi (ACC ONE)", value=is_contacted, key=w_b_key, on_change=toggle_bni_contacted, args=(item_key, nokon_val, w_b_key))
             if is_contacted:
                 st.markdown('<div class="ceklis-badge">✓ Sudah Dihubungi</div>', unsafe_allow_html=True)
+                sel_key = f"sel_bni_upd_{item_key}"
+                default_idx = OPSI_UPDATE_BNI.index(update_terakhir) if update_terakhir in OPSI_UPDATE_BNI else 0
+                st.selectbox(
+                    "Status Update Terakhir:",
+                    OPSI_UPDATE_BNI,
+                    index=default_idx,
+                    key=sel_key,
+                    on_change=on_bni_update_change,
+                    args=(item_key, nokon_val, sel_key)
+                )
             else:
                 st.markdown('<div class="belum-ceklis-badge">Belum Dihubungi</div>', unsafe_allow_html=True)
 
@@ -1215,10 +1290,10 @@ def main():
 
         st.markdown("---")
         st.subheader("Master Data Nasabah & Status Tracking (Live from Google Sheets)")
-        kolom_tampil = [c for c in ["NOKON", "NAMA_CUST", "CABANG", "NAME_SO", "BANK_AUTODEBET", "STATUS PENDAFTARAN", "Status", "Keaktifan", "REASON REJECT", "STATUS_HUBUNG"] if c in df_tracking.columns]
+        kolom_tampil = [c for c in ["NOKON", "NAMA_CUST", "CABANG", "NAME_SO", "BANK_AUTODEBET", "STATUS PENDAFTARAN", "Status", "Keaktifan", "REASON REJECT", "STATUS_HUBUNG", "UPDATE_BNI"] if c in df_tracking.columns]
         render_styled_html_table(
             df_tracking[kolom_tampil] if kolom_tampil else df_tracking,
-            col_labels={"NOKON": "No. Kontrak", "NAMA_CUST": "Nama Customer", "CABANG": "Cabang", "NAME_SO": "Sales", "BANK_AUTODEBET": "Bank", "STATUS PENDAFTARAN": "Kode", "REASON REJECT": "Alasan Reject", "STATUS_HUBUNG": "Status Hubung"},
+            col_labels={"NOKON": "No. Kontrak", "NAMA_CUST": "Nama Customer", "CABANG": "Cabang", "NAME_SO": "Sales", "BANK_AUTODEBET": "Bank", "STATUS PENDAFTARAN": "Kode", "REASON REJECT": "Alasan Reject", "STATUS_HUBUNG": "Status Hubung", "UPDATE_BNI": "Update Terakhir BNI"},
             max_rows=200
         )
 
