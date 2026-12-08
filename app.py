@@ -740,42 +740,33 @@ def build_wa_recap_all_reject_message(df_reject_all):
         )
     return "\n".join(lines).strip()
 
-def build_wa_bni_item_message(row, update_terakhir=""):
-    cust = clean_text(row.get("Customer", ""), "-")
+def format_bni_single_message(cust):
     return "\n".join([
-        f"Selamat pagi/siang/sore/malam bapak/ibu {cust}. Berikut panduan lengkap untuk mendaftar ACC One",
+        f"Selamat pagi/siang bapak/ibu {cust}. Saya Septin dari ACC Makassar, izin untuk melakukan pengarahan aktivasi autodebet melalui WA",
         "",
         TUTORIAL_BNI_AUTODEBET_BLOCK,
     ])
 
+def build_wa_bni_item_message(row, update_terakhir=""):
+    cust = clean_text(row.get("Customer", ""), "-")
+    return format_bni_single_message(cust)
+
 def build_wa_bni_rekap_message(df_bni, nama_sales="Sales"):
     if df_bni.empty:
         return ""
-    blocks = []
-    for _, row in df_bni.iterrows():
-        cust = clean_text(row.get("Customer", ""), "-")
-        blocks.append(
-            "\n".join([
-                f"Selamat pagi/siang/sore/malam bapak/ibu {cust}. Berikut panduan lengkap untuk mendaftar ACC One",
-                "",
-                TUTORIAL_BNI_AUTODEBET_BLOCK,
-            ])
-        )
+    blocks = [
+        format_bni_single_message(clean_text(row.get("Customer", ""), "-"))
+        for _, row in df_bni.iterrows()
+    ]
     return "\n\n---\n\n".join(blocks).strip()
 
 def build_wa_recap_all_bni_message(df_bni_all):
     if df_bni_all.empty:
         return ""
-    blocks = []
-    for _, row in df_bni_all.iterrows():
-        cust = clean_text(row.get("Customer", ""), "-")
-        blocks.append(
-            "\n".join([
-                f"Selamat pagi/siang/sore/malam bapak/ibu {cust}. Berikut panduan lengkap untuk mendaftar ACC One",
-                "",
-                TUTORIAL_BNI_AUTODEBET_BLOCK,
-            ])
-        )
+    blocks = [
+        format_bni_single_message(clean_text(row.get("Customer", ""), "-"))
+        for _, row in df_bni_all.iterrows()
+    ]
     return "\n\n---\n\n".join(blocks).strip()
 
 def sync_status_hubung_to_sheet(nokon, checked, update_terakhir=None):
