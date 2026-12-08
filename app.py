@@ -240,6 +240,49 @@ st.markdown("""
     .metric-sub, .bank-sub { color: var(--metric-sub); font-size: 12px; }
     .bank-badge { color: var(--bank-badge); font-weight: 700; }
 
+    .rej-bank-summary-panel {
+        background: var(--bg-panel);
+        border: 1px solid var(--border-subtle);
+        border-left: 5px solid var(--border-accent);
+        border-radius: 14px;
+        padding: 14px 18px;
+        margin: 6px 0 14px 0;
+        box-shadow: var(--shadow-soft);
+    }
+    .rej-bank-summary-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 10px;
+    }
+    .rej-bank-summary-title {
+        color: var(--text-primary);
+        font-size: 14.5px;
+        font-weight: 800;
+    }
+    .rej-bank-chip-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    .rej-bank-chip {
+        background: var(--bg-card-elevated);
+        border: 1px solid var(--border-subtle);
+        border-radius: 10px;
+        padding: 7px 12px;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12.5px;
+        color: var(--text-primary);
+    }
+    .rej-bank-chip-active {
+        border: 1.5px solid var(--border-accent);
+        box-shadow: var(--shadow-glow);
+    }
+
     .lb-panel {
         background: var(--bg-panel);
         border: 1px solid var(--border-subtle);
@@ -471,6 +514,8 @@ st.markdown("""
 SHEET_ID = "1_WjXj0lShrzkXDDfJQQdwCZ_2yizmigA562GdtFxXEw"
 SHEET_EDIT_URL = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/edit"
 APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwNVO9zOFqwpjLjbUE9eFynaUJv_fhI4T3trybDFKVolInPxZXV_KzqAZ6--ZGHuvY/exec"
+
+OPSI_BANK_FILTER = ["SEMUA BANK", "BRI", "MANDIRI", "BCA", "BNI", "PERMATA", "LAINNYA"]
 
 OPSI_UPDATE_BNI = [
     "-- Pilih Update Terakhir --",
@@ -768,6 +813,39 @@ def build_wa_recap_all_bni_message(df_bni_all):
         for _, row in df_bni_all.iterrows()
     ]
     return "\n\n---\n\n".join(blocks).strip()
+
+def render_reject_bank_breakdown(df_scope, selected_bank="SEMUA BANK", scope_label="Cakupan Aktif"):
+    if df_scope.empty:
+        return
+    bank_order = [b for b in OPSI_BANK_FILTER if b != "SEMUA BANK"]
+    extra_banks = sorted([b for b in df_scope["Bank"].unique() if b not in bank_order and str(b).strip() != ""])
+    all_banks = bank_order + extra_banks
+
+    chips = []
+    for b_name in all_banks:
+        cnt = int((df_scope["Bank"] == b_name).sum())
+        if cnt == 0 and b_name not in ["BRI", "MANDIRI", "BCA", "BNI", "PERMATA"]:
+            continue
+        is_sel = (selected_bank != "SEMUA BANK" and selected_bank.upper() == b_name.upper())
+        active_cls = " rej-bank-chip-active" if is_sel else ""
+        chips.append(
+            f'<div class="rej-bank-chip{active_cls}">'
+            f'<span><b>{html.escape(b_name)}</b></span>'
+            f'<span class="rej-pill">{cnt}</span>'
+            f'</div>'
+        )
+    if not chips:
+        return
+    st.markdown(
+        f'<div class="rej-bank-summary-panel">'
+        f'<div class="rej-bank-summary-head">'
+        f'<span class="rej-bank-summary-title">🏦 Rincian Reject per Bank ({html.escape(scope_label)})</span>'
+        f'<span class="filter-chip-badge">{len(df_scope)} Total Reject</span>'
+        f'</div>'
+        f'<div class="rej-bank-chip-grid">{"".join(chips)}</div>'
+        f'</div>',
+        unsafe_allow_html=True
+    )
 
 def sync_status_hubung_to_sheet(nokon, checked, update_terakhir=None):
     n_clean = str(nokon).strip()
@@ -1301,8 +1379,7 @@ def main():
             with c_f3:
                 pilih_keaktifan = st.selectbox("Keaktifan:", ["SEMUA", "Aktif", "Tidak Aktif"], key="aktif_all_select")
             with c_f4:
-                opsi_bank = ["SEMUA BANK", "BRI", "MANDIRI", "BCA", "BNI", "PERMATA", "LAINNYA"]
-                pilih_bank = st.selectbox("Filter Bank:", opsi_bank, key="bank_all_select")
+                pilih_bank = st.selectbox("Filter Bank:", OPSI_BANK_FILTER, key="bank_all_select")
             with c_f5:
                 cari_cust_all = st.text_input("Cari Customer / NOKON:", placeholder="Ketik nama atau no. kontrak...", key="search_all_input")
 
@@ -1499,29 +1576,36 @@ def main():
     elif halaman_aktif == "⚠️ Reject Tracking":
         render_page_banner("⚡ AUTOTEAM — Reject Tracking", "Pusat pemantauan dan pengelolaan penolakan (Rejected / R) penagihan autodebet nasabah.")
         df_reject_all = df_tracking[df_tracking["Status_Code"] == "R"].copy()
+        total_reject_cabang = len(df_reject_all)
 
         with st.container(key="panel_filter_reject"):
             st.markdown(
-                "<div class='section-panel-title'><span>🎛️ Filter & Pencarian Tanggungan Reject</span><span class='filter-chip-badge'>⚠️ Follow Up & AP Payment</span></div>"
-                "<div class='section-panel-sub'>Saring daftar nasabah berstatus Rejected (R) per nama Sales atau kata kunci nama/NOKON.</div>",
+                "<div class='section-panel-title'><span>🎛️ Filter & Pencarian Tanggungan Reject</span><span class='filter-chip-badge'>⚠️ Sales, Bank & Follow Up</span></div>"
+                "<div class='section-panel-sub'>Saring daftar nasabah berstatus Rejected (R) berdasarkan Sales, Bank, atau kata kunci nama/NOKON.</div>",
                 unsafe_allow_html=True
             )
-            col_f1, col_f2 = st.columns([2, 1])
+            col_f1, col_f2, col_f3 = st.columns([1.8, 1.2, 1.5])
             with col_f1:
                 sales_di_data = sorted([s for s in df_tracking["Sales"].unique() if s not in ["", "-"]])
                 daftar_filter_sales = ["SEMUA SALES"] + list(dict.fromkeys(DAFTAR_SALES_MAKASSAR + sales_di_data))
                 pilih_sales = st.selectbox("Pilih Nama Sales:", daftar_filter_sales, key="rej_sales_select")
             with col_f2:
+                pilih_bank_rej = st.selectbox("Filter Bank:", OPSI_BANK_FILTER, key="rej_bank_select")
+            with col_f3:
                 search_box = st.text_input("Cari Nama / No. Kontrak:", placeholder="Ketik nama customer atau NOKON...", key="rej_search_input")
 
-        df_view = df_reject_all.copy()
+        df_scope_non_bank = df_reject_all.copy()
         if pilih_sales != "SEMUA SALES":
-            df_view = df_view[df_view["Sales"].str.upper() == pilih_sales.upper()]
+            df_scope_non_bank = df_scope_non_bank[df_scope_non_bank["Sales"].str.upper() == pilih_sales.upper()]
         if search_box:
-            df_view = df_view[
-                df_view["Customer"].astype(str).str.contains(search_box, case=False, na=False) |
-                df_view["ID"].astype(str).str.contains(search_box, case=False, na=False)
+            df_scope_non_bank = df_scope_non_bank[
+                df_scope_non_bank["Customer"].astype(str).str.contains(search_box, case=False, na=False) |
+                df_scope_non_bank["ID"].astype(str).str.contains(search_box, case=False, na=False)
             ]
+
+        df_view = df_scope_non_bank.copy()
+        if pilih_bank_rej != "SEMUA BANK":
+            df_view = df_view[df_view["Bank"].str.upper() == pilih_bank_rej.upper()]
 
         belum_dihubungi_items, sudah_dihubungi_items = [], []
         for idx, row in df_view.iterrows():
@@ -1531,11 +1615,30 @@ def main():
             else:
                 belum_dihubungi_items.append((idx, row))
 
-        r_c1, r_c2, r_c3, r_c4 = st.columns(4)
-        with r_c1: render_metric_card("Total Reject Ditampilkan", len(df_view), "Status Rejected (R)")
-        with r_c2: render_metric_card("Belum Dihubungi", len(belum_dihubungi_items), "Wajib follow up & AP Payment")
-        with r_c3: render_metric_card("Sudah Dihubungi", len(sudah_dihubungi_items), "Tersimpan di STATUS_HUBUNG")
-        with r_c4: render_metric_card("Bank Dominan Reject", df_view["Bank"].mode().iloc[0] if not df_view.empty else "-", "Berdasarkan filter aktif")
+        pct_dari_total_rej = (len(df_view) / total_reject_cabang * 100.0) if total_reject_cabang > 0 else 0.0
+        pct_belum = (len(belum_dihubungi_items) / len(df_view) * 100.0) if len(df_view) > 0 else 0.0
+        pct_sudah = (len(sudah_dihubungi_items) / len(df_view) * 100.0) if len(df_view) > 0 else 0.0
+        bank_dom = df_view["Bank"].mode().iloc[0] if not df_view.empty else "-"
+
+        r_c1, r_c2, r_c3, r_c4, r_c5 = st.columns(5)
+        with r_c1:
+            render_metric_card("Total Reject (Filter)", len(df_view), f"{pct_dari_total_rej:.1f}% dari {total_reject_cabang} Total Reject")
+        with r_c2:
+            render_metric_card("Belum Dihubungi", len(belum_dihubungi_items), f"{pct_belum:.1f}% • Wajib follow up & AP")
+        with r_c3:
+            render_metric_card("Sudah Dihubungi", len(sudah_dihubungi_items), f"{pct_sudah:.1f}% • Tersimpan di Sheet")
+        with r_c4:
+            render_metric_card("Bank Dominan", bank_dom, "Pada hasil filter aktif")
+        with r_c5:
+            render_metric_card("Total Reject Cabang", total_reject_cabang, "Seluruh nasabah status (R)")
+
+        scope_label_parts = []
+        if pilih_sales != "SEMUA SALES":
+            scope_label_parts.append(f"Sales: {pilih_sales}")
+        if search_box.strip():
+            scope_label_parts.append(f"Cari: '{search_box.strip()}'")
+        scope_label_text = " | ".join(scope_label_parts) if scope_label_parts else "Seluruh Reject Cabang"
+        render_reject_bank_breakdown(df_scope_non_bank, selected_bank=pilih_bank_rej, scope_label=scope_label_text)
 
         if "last_sync_status" in st.session_state:
             ok_s, msg_s = st.session_state["last_sync_status"]
@@ -1607,6 +1710,8 @@ def main():
             else:
                 for idx, row in sudah_dihubungi_items:
                     render_reject_card_item(idx, row, df_view, is_contacted=True)
+        else:
+            st.info("Tidak ada data reject (R) yang sesuai dengan kombinasi filter Sales, Bank, atau pencarian saat ini.")
 
     elif halaman_aktif == "📘 Reject Guide":
         render_page_banner("⚡ AUTOTEAM — Panduan Penanganan Reject & Solusi Sales", "Acuan standar operasional lengkap untuk penanganan penolakan autodebet dan tindakan korektif Sales.")
