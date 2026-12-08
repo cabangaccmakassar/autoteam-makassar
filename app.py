@@ -480,6 +480,27 @@ OPSI_UPDATE_BNI = [
     "tidak terhubung",
 ]
 
+TUTORIAL_BNI_AUTODEBET_BLOCK = "\n".join([
+    "Tutorial Pendaftaran Auto Debit BNI",
+    "",
+    "1. Masuk ke website accone : www.acc.co.id",
+    "2. Daftar akun kemudian login kembali",
+    "3. Pilih menu kontrak saya",
+    "4. Pilih registrasi autodebet",
+    "5. Pilih nomor kontrak",
+    "6. Pilih Bank BNI",
+    "7. Pencet ‘Aktivasi Sekarang’",
+    "8. Ceklis ‘setuju’ kemudian klik ‘daftar’",
+    "9. Akan muncul form syarat dan ketentuan kuasa pendebetan",
+    "10. Cek SMS",
+    "11. Input kode OTP",
+    "12. Nanti akan muncul tampilan ‘Auto Debit BNI Aktif’",
+    "",
+    "Catatan !!",
+    "- Pastikan nomor yang di daftarkan aktif dan ada pulsa minimal 10.000",
+    "- Nomor hp yang di daftarkan saat pengajuan autodebet harus sama dengan nomor yang terdaftar di rekening bank",
+])
+
 DAFTAR_SALES_MAKASSAR = [
     "RESKYANTO PUNDA", "NURUL AZIZAH", "NUR RAHMADANI", "FITRIYANTI MUIS",
     "ANDI ALGAZALI", "MUH RAFLI MUADZ", "M. B. J MUBARAQ MUCHTAR",
@@ -720,69 +741,42 @@ def build_wa_recap_all_reject_message(df_reject_all):
     return "\n".join(lines).strip()
 
 def build_wa_bni_item_message(row, update_terakhir=""):
-    sales = clean_text(row.get("Sales", ""), "Kak")
     cust = clean_text(row.get("Customer", ""), "-")
-    nokon = clean_text(row.get("ID", ""), "-")
-    cabang_area = extract_cabang_area(row)
-    aging_tgl = extract_aging_tanggal(row)
-    lines = [
-        f"Halo Kak {sales}, mohon arahkan nasabah BNI berikut untuk pengaktifan ACC ONE:",
+    return "\n".join([
+        f"Selamat pagi/siang/sore/malam bapak/ibu {cust}. Berikut panduan lengkap untuk mendaftar ACC One",
         "",
-        f"- Customer: {cust} ({nokon})",
-        f"- Cabang/Area: {cabang_area}",
-        "- Bank: BNI",
-        "- Status: D (Pengajuan ke Bank)",
-        f"- Aging/Tanggal: {aging_tgl}",
-    ]
-    if update_terakhir:
-        lines.append(f"- Update Terakhir: {update_terakhir}")
-    lines.append("- Arahan: Wajib mengajukan dan mengaktifkan ACC ONE sesuai arahan Sales.")
-    return "\n".join(lines)
+        TUTORIAL_BNI_AUTODEBET_BLOCK,
+    ])
 
 def build_wa_bni_rekap_message(df_bni, nama_sales="Sales"):
     if df_bni.empty:
         return ""
-    sapaan = f"Halo Kak {nama_sales}," if nama_sales and nama_sales != "SEMUA SALES" else "Halo Tim Sales,"
-    lines = [sapaan, "Berikut daftar nasabah BNI status D (Pengajuan ke Bank) yang wajib diarahkan untuk pengaktifan ACC ONE:", ""]
-    for idx, (_, row) in enumerate(df_bni.iterrows(), start=1):
+    blocks = []
+    for _, row in df_bni.iterrows():
         cust = clean_text(row.get("Customer", ""), "-")
-        nokon = clean_text(row.get("ID", ""), "-")
-        cabang_area = extract_cabang_area(row)
-        aging_tgl = extract_aging_tanggal(row)
-        sales_item = clean_text(row.get("Sales", ""), "-")
-        baris_sales = f"\n   Sales: {sales_item}" if nama_sales == "SEMUA SALES" else ""
-        lines.append(
-            f"{idx}. *{cust}* ({nokon}){baris_sales}\n"
-            f"   Cabang/Area: {cabang_area}\n"
-            f"   Bank: BNI | Status: D (Pengajuan ke Bank)\n"
-            f"   Aging/Tanggal: {aging_tgl}\n"
-            f"   Arahan: Pengaktifan ACC ONE oleh nasabah dengan arahan Sales.\n"
+        blocks.append(
+            "\n".join([
+                f"Selamat pagi/siang/sore/malam bapak/ibu {cust}. Berikut panduan lengkap untuk mendaftar ACC One",
+                "",
+                TUTORIAL_BNI_AUTODEBET_BLOCK,
+            ])
         )
-    return "\n".join(lines).strip()
+    return "\n\n---\n\n".join(blocks).strip()
 
 def build_wa_recap_all_bni_message(df_bni_all):
     if df_bni_all.empty:
         return ""
-    lines = [
-        "Halo Tim Sales,",
-        f"Berikut recap all khusus nasabah BNI status D (Pengajuan ke Bank) seluruh sales ({len(df_bni_all)} nasabah) yang wajib diarahkan untuk pengaktifan ACC ONE:",
-        ""
-    ]
-    for idx, (_, row) in enumerate(df_bni_all.iterrows(), start=1):
-        sales_item = clean_text(row.get("Sales", ""), "-")
+    blocks = []
+    for _, row in df_bni_all.iterrows():
         cust = clean_text(row.get("Customer", ""), "-")
-        nokon = clean_text(row.get("ID", ""), "-")
-        cabang_area = extract_cabang_area(row)
-        aging_tgl = extract_aging_tanggal(row)
-        lines.append(
-            f"{idx}. *{cust}* ({nokon})\n"
-            f"   Sales: {sales_item}\n"
-            f"   Cabang/Area: {cabang_area}\n"
-            f"   Bank: BNI | Status: D (Pengajuan ke Bank)\n"
-            f"   Aging/Tanggal: {aging_tgl}\n"
-            f"   Arahan: Pengaktifan ACC ONE oleh nasabah dengan arahan Sales.\n"
+        blocks.append(
+            "\n".join([
+                f"Selamat pagi/siang/sore/malam bapak/ibu {cust}. Berikut panduan lengkap untuk mendaftar ACC One",
+                "",
+                TUTORIAL_BNI_AUTODEBET_BLOCK,
+            ])
         )
-    return "\n".join(lines).strip()
+    return "\n\n---\n\n".join(blocks).strip()
 
 def sync_status_hubung_to_sheet(nokon, checked, update_terakhir=None):
     n_clean = str(nokon).strip()
