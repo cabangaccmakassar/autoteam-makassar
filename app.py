@@ -1005,9 +1005,12 @@ def on_bni_update_change(item_key, nokon_val, select_key):
     val_clean = "" if (not chosen or chosen.startswith("--")) else chosen
     if val_clean:
         st.session_state.bni_last_updates[item_key] = val_clean
+        st.session_state.bni_contacted_keys.add(item_key)
+        mark_contacted = True
     else:
         st.session_state.bni_last_updates.pop(item_key, None)
-    ok, msg = sync_status_hubung_to_sheet(nokon_val, True, update_terakhir=val_clean)
+        mark_contacted = item_key in st.session_state.bni_contacted_keys
+    ok, msg = sync_status_hubung_to_sheet(nokon_val, mark_contacted, update_terakhir=val_clean)
     st.session_state["last_sync_status"] = (ok, msg)
     if ok:
         load_data_sheets.clear()
@@ -1162,7 +1165,7 @@ def render_bni_card_item(idx, row, df_view, is_contacted):
     box_extra_cls = " bni-box-done" if is_contacted else ""
 
     update_badge_html = ""
-    if is_contacted and update_terakhir:
+    if update_terakhir:
         update_badge_html = (
             f'<br><span class="bni-update-pill">📌 Update Terakhir: {html.escape(update_terakhir)}</span>'
         )
@@ -1182,18 +1185,19 @@ def render_bni_card_item(idx, row, df_view, is_contacted):
             st.checkbox("Sudah dihubungi (ACC ONE)", value=is_contacted, key=w_b_key, on_change=toggle_bni_contacted, args=(item_key, nokon_val, w_b_key))
             if is_contacted:
                 st.markdown('<div class="ceklis-badge">✓ Sudah Dihubungi</div>', unsafe_allow_html=True)
-                sel_key = f"sel_bni_upd_{item_key}"
-                default_idx = OPSI_UPDATE_BNI.index(update_terakhir) if update_terakhir in OPSI_UPDATE_BNI else 0
-                st.selectbox(
-                    "Status Update Terakhir:",
-                    OPSI_UPDATE_BNI,
-                    index=default_idx,
-                    key=sel_key,
-                    on_change=on_bni_update_change,
-                    args=(item_key, nokon_val, sel_key)
-                )
             else:
                 st.markdown('<div class="belum-ceklis-badge">Belum Dihubungi</div>', unsafe_allow_html=True)
+
+            sel_key = f"sel_bni_upd_{item_key}"
+            default_idx = OPSI_UPDATE_BNI.index(update_terakhir) if update_terakhir in OPSI_UPDATE_BNI else 0
+            st.selectbox(
+                "Status Update Terakhir:",
+                OPSI_UPDATE_BNI,
+                index=default_idx,
+                key=sel_key,
+                on_change=on_bni_update_change,
+                args=(item_key, nokon_val, sel_key)
+            )
 
         if jml_sales_bni > 1:
             bc1, bc2 = st.columns([1.2, 2.8])
